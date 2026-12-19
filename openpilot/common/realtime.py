@@ -33,14 +33,29 @@ def drop_realtime() -> None:
     os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
 
 
+def _online_cpus() -> set[int]:
+  try:
+    cpus: set[int] = set()
+    for part in open('/sys/devices/system/cpu/online').read().strip().split(','):
+      if '-' in part:
+        lo, hi = part.split('-')
+        cpus.update(range(int(lo), int(hi) + 1))
+      elif part:
+        cpus.add(int(part))
+    return cpus
+  except OSError:
+    return os.sched_getaffinity(0)
+
+
 def set_core_affinity(cores: list[int]) -> None:
   if sys.platform == 'linux' and not PC:
-    # 4-core clone devices (C3X etc.) have no CPU >3: filter requested cores
-    # by what's actually available instead of crashing with EINVAL
-    available = os.sched_getaffinity(0)
-    cores = [c for c in cores if c in available]
+    # Filter by *online* CPUs, not by this process's current affinity mask:
+    # the big cluster (cpu4-7) can be offlined during powersave (pinning to an
+    # offline core fails with EINVAL), and a process pinned to one core must
+    # still be allowed to migrate elsewhere, e.g. ui 0 -> 5.
+    cores = [c for c in cores if c in _online_cpus()]
     if cores:
-      os.sched_setaffinity(0, cores)
+      os.sched_setaffinity(0, set(cores))
 
 
 def config_realtime_process(cores: int | list[int], priority: int) -> None:
