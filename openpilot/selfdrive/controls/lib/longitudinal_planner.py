@@ -23,6 +23,7 @@ A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MIN = -0.5  # upstream #39060: was -1.2, gentler re-accel after slight slow-downs
+A_FORCE_DECEL_MIN = -1.2  # upstream #39574: unresponsive driver, soft disable keeps full braking
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 ALLOW_THROTTLE_THRESHOLD = 0.4
 MIN_ALLOW_THROTTLE_SPEED = 2.5
@@ -37,7 +38,7 @@ def get_max_accel(v_ego):
 def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
 
-def get_cruise_accel(e2e, v_cruise, v_ego, v_pred, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle):
+def get_cruise_accel(e2e, v_cruise, v_ego, v_pred, a_cruise_prev, a_target_prev, angle_steers, CP, dt, accel_coast, allow_throttle, a_min=A_CRUISE_MIN):
   max_accel = ACCEL_MAX if e2e else get_max_accel(v_ego)
 
   if not e2e:
@@ -52,9 +53,11 @@ def get_cruise_accel(e2e, v_cruise, v_ego, v_pred, a_cruise_prev, angle_steers, 
 
   # upstream #39589: chase the predicted ego speed (v_desired_filter.x) instead
   # of raw vEgo, avoiding double-counting the current acceleration
-  target_accel = np.clip(v_cruise - v_pred, A_CRUISE_MIN, max_accel)
+  target_accel = np.clip(v_cruise - v_pred, a_min, max_accel)
   j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS)
-  target_accel = float(np.clip(target_accel, a_cruise_prev - j_cruise * dt, a_cruise_prev + j_cruise * dt))
+  # upstream #39127: reference the smaller of the two previous accels so lowering
+  # the set speed doesn't wait for the jerk limit to wind down first
+  target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 
   return target_accel
 
@@ -96,8 +99,10 @@ class LongitudinalPlanner:
     v_ego = sm['carState'].vEgo
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
     v_cruise = v_cruise_kph * CV.KPH_TO_MS
+    a_cruise_min = A_CRUISE_MIN
     if sm['controlsState'].forceDecel:
       v_cruise = 0.0
+      a_cruise_min = A_FORCE_DECEL_MIN
 
     long_control_off = sm['controlsState'].longControlState == LongCtrlState.off
 
@@ -166,8 +171,8 @@ class LongitudinalPlanner:
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
     self.a_cruise = get_cruise_accel(sm['selfdriveState'].experimentalMode, v_cruise, v_ego, self.v_desired_filter.x,
-                                     self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
-                                     accel_coast, self.allow_throttle)
+                                     self.a_cruise, self.output_a_target, steer_angle_without_offset, self.CP, self.dt,
+                                     accel_coast, self.allow_throttle, a_min=a_cruise_min)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)

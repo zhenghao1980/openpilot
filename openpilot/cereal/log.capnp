@@ -137,6 +137,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     longEnabled @106;
     longDisabled @107;
     longBelowEngageSpeed @108;
+    sleepWarning @110;   # DM #39517 (fork-local id, upstream uses @106 which is taken here)
 
     lowBatteryDEPRECATED @40;
     soundsUnavailableDEPRECATED @47;
@@ -2224,7 +2225,9 @@ struct DriverMonitoringState {
   lockout @0 :Bool;
   lockoutCount @15 :Int8;
   lockoutMinutesRemaining @11 :Int8;
+  lockoutUntilRestart @16 :Bool;   # DM #39584: excessive sleep alerts lockout
   alert3Count @12 :Int8;
+  sleepAlert1Count @17 :Int8;      # DM #39584
   noResponseCount @13 :Int8;
   noResponseForceDecel @14 :Bool;
 
@@ -2263,6 +2266,13 @@ struct DriverMonitoringState {
     pose @5 :Pose;
     wheeltouchFallbackPercent @6 :Int8;
     uncertainOffroadAlertPercent @7 :Int8;
+    alwaysOnSleep @8 :AlwaysOnSleep;   # DM #39517
+
+    struct AlwaysOnSleep {
+      warning @0 :Bool;
+      validCount @1 :UInt32;
+      cooldownCount @2 :UInt32;
+    }
 
     struct DistractedTypes {
       pose @0: Bool;
