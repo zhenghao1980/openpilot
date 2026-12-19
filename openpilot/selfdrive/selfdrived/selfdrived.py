@@ -665,7 +665,7 @@ class SelfdriveD:
           pass
         elif self.CP.openpilotLongitudinalControl and self.CP.minEnableSpeed > 0 \
                 and CS.vEgo < self.CP.minEnableSpeed and self.enabled:
-          # Lateral running below the TSK cruise floor (B8: 15 kph): TSK refuses
+          # Lateral running below the TSK cruise floor (B8: 10 kph): TSK refuses
           # to enter cruise below the floor and faults on standstill engagement,
           # so never latch long_wanted and never play the engage chime here.
           self.events.add(EventName.longBelowEngageSpeed)
